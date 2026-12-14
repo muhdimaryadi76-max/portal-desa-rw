@@ -78,10 +78,10 @@ async function loadPublic(){
   document.title = `${S.settings.title} - ${S.settings.subtitle}`;
 }
 async function loadPrivate(){
-  if(!S.me){ Object.assign(S,{pengumuman:[],kas:[],umkm:[],surat:[],anggota:[],laporan:[],iuran:[],profiles:[]}); return; }
+  if(!S.me){ Object.assign(S,{pengumuman:[],kas:[],umkm:[],surat:[],anggota:[],laporan:[],iuran:[],profiles:[],rumah:[]}); return; }
   const o=(t,c,a=false)=>q(sb.from(t).select('*').order(c,{ascending:a}));
-  const [pg,ks,um,su,an,lp,iu,pr]=await Promise.all([o('pengumuman','created_at'),o('kas','id'),o('umkm','created_at'),o('surat','created_at'),o('anggota_keluarga','id',true),o('laporan','created_at'),o('iuran','created_at'),o('profiles','created_at',true)]);
-  Object.assign(S,{pengumuman:pg||[],kas:ks||[],umkm:um||[],surat:su||[],anggota:an||[],laporan:lp||[],iuran:iu||[],profiles:pr||[]});
+  const [pg,ks,um,su,an,lp,iu,pr,rm]=await Promise.all([o('pengumuman','created_at'),o('kas','id'),o('umkm','created_at'),o('surat','created_at'),o('anggota_keluarga','id',true),o('laporan','created_at'),o('iuran','created_at'),o('profiles','created_at',true),o('rumah_warga','created_at',true)]);
+  Object.assign(S,{pengumuman:pg||[],kas:ks||[],umkm:um||[],surat:su||[],anggota:an||[],laporan:lp||[],iuran:iu||[],profiles:pr||[],rumah:rm||[]});
 }
 // Isi beranda yang bisa diubah Super Admin; nilai di bawah dipakai kalau belum diisi
 const FOTO = ['hero_img','tentang_img'];
@@ -425,16 +425,18 @@ const dataWarga = () => S.profiles.filter(p=>(p.role==='warga'||p.kk) && (S.me?.
 const rtRekap = () => S.me?.role==='admin_rt' ? [S.me.rt] : ['RT 03','RT 04'];
 function rekapPanel(){
   const w=dataWarga(), jiwa=list=>S.anggota.filter(a=>list.some(p=>p.id===a.profile_id)).length;
-  const baris=(nama,l)=>`<tr class="border-t border-slate-100"><td class="py-2 pr-3 font-bold">${esc(nama)}</td><td class="pr-3">${l.filter(lengkap).length}</td><td class="pr-3">${jiwa(l)}</td><td class="pr-3">${l.filter(p=>p.alamat&&p.no_rumah).length}</td><td class="pr-3">${l.filter(p=>p.foto_rumah).length}</td><td>${l.filter(p=>!lengkap(p)||!p.alamat).length}</td></tr>`;
-  return `<div class="mb-4 space-y-3"><div class="overflow-x-auto"><table class="w-full text-xs text-left whitespace-nowrap"><tr class="text-slate-500"><th class="py-1 pr-3">Wilayah</th><th class="pr-3">KK</th><th class="pr-3">Jiwa</th><th class="pr-3">Alamat terisi</th><th class="pr-3">Foto rumah</th><th>Belum lengkap</th></tr>${rtRekap().map(r=>baris(r,w.filter(p=>p.rt===r))).join('')}${rtRekap().length>1?baris('Semua',w):''}</table></div><div class="flex flex-wrap gap-2"><button onclick="unduh('kk')" class="bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs"><i class="fa-solid fa-file-excel mr-1"></i>Unduh Rekap KK</button><button onclick="unduh('anggota')" class="border border-emerald-700 text-emerald-800 font-bold px-3.5 py-2 rounded-xl text-xs"><i class="fa-solid fa-file-excel mr-1"></i>Unduh Anggota Keluarga</button></div><p class="text-[11px] text-amber-700">File berisi NIK dan alamat warga. Simpan di perangkat pengurus dan jangan dikirim ke grup.</p></div>`;
+  const manual=rumahHitung();
+  const baris=(nama,l,m)=>`<tr class="border-t border-slate-100"><td class="py-2 pr-3 font-bold">${esc(nama)}</td><td class="pr-3">${l.filter(lengkap).length+m.length}</td><td class="pr-3">${m.length}</td><td class="pr-3">${jiwa(l)+m.reduce((n,r)=>n+Number(r.jumlah_jiwa||0),0)}</td><td class="pr-3">${l.filter(p=>p.alamat&&p.no_rumah).length+m.length}</td><td class="pr-3">${l.filter(p=>p.foto_rumah).length+m.filter(r=>r.foto).length}</td><td>${l.filter(p=>!lengkap(p)||!p.alamat).length}</td></tr>`;
+  return `<div class="mb-4 space-y-3"><div class="overflow-x-auto"><table class="w-full text-xs text-left whitespace-nowrap"><tr class="text-slate-500"><th class="py-1 pr-3">Wilayah</th><th class="pr-3">KK</th><th class="pr-3">Tanpa akun</th><th class="pr-3">Jiwa</th><th class="pr-3">Alamat terisi</th><th class="pr-3">Foto rumah</th><th>Belum lengkap</th></tr>${rtRekap().map(r=>baris(r,w.filter(p=>p.rt===r),manual.filter(x=>x.rt===r))).join('')}${rtRekap().length>1?baris('Semua',w,manual.filter(x=>rtRekap().includes(x.rt))):''}</table></div><div class="flex flex-wrap gap-2"><button onclick="unduh('kk')" class="bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs"><i class="fa-solid fa-file-excel mr-1"></i>Unduh Rekap KK</button><button onclick="unduh('anggota')" class="border border-emerald-700 text-emerald-800 font-bold px-3.5 py-2 rounded-xl text-xs"><i class="fa-solid fa-file-excel mr-1"></i>Unduh Anggota Keluarga</button></div><p class="text-[11px] text-amber-700">File berisi NIK dan alamat warga. Simpan di perangkat pengurus dan jangan dikirim ke grup.</p></div>`;
 }
 // Aman dibuka di Excel: angka panjang tetap utuh, isian warga tidak menjadi rumus
 function selCsv(v){ let t=String(v??''); if(/^\d{8,}$/.test(t)) return '="'+t+'"'; if(/^[=+\-@\t\r]/.test(t)) t="'"+t; return '"'+t.replace(/"/g,'""')+'"'; }
 function buatCsv(jenis){
   const w=dataWarga().slice().sort((a,b)=>String(a.rt).localeCompare(String(b.rt))||String(a.nama).localeCompare(String(b.nama)));
+  const manual=rumahHitung().slice().sort((a,b)=>String(a.rt).localeCompare(String(b.rt))||String(a.nama).localeCompare(String(b.nama)));
   const rows = jenis==='kk'
-    ? [['RT','Nama Kepala Keluarga','NIK','No KK','Alamat','No Rumah','Blok','WhatsApp','Status','Jumlah Anggota','Foto Rumah'], ...w.map(p=>[p.rt,p.nama,p.nik,p.kk,p.alamat,p.no_rumah,p.blok,p.wa,p.status_akun,S.anggota.filter(a=>a.profile_id===p.id).length,p.foto_rumah?'Ada':'Belum'])]
-    : [['RT','No KK','Kepala Keluarga','Alamat','No Rumah','Nama Anggota','NIK','Hubungan','Status'], ...w.flatMap(p=>S.anggota.filter(a=>a.profile_id===p.id).map(a=>[p.rt,p.kk,p.nama,p.alamat,p.no_rumah,a.nama,a.nik,a.hubungan,a.status]))];
+    ? [['RT','Nama Kepala Keluarga','NIK','No KK','Alamat','No Rumah','Blok','WhatsApp','Status','Jumlah Anggota','Foto Rumah'], ...w.map(p=>[p.rt,p.nama,p.nik,p.kk,p.alamat,p.no_rumah,p.blok,p.wa,p.status_akun,S.anggota.filter(a=>a.profile_id===p.id).length,p.foto_rumah?'Ada':'Belum']), ...manual.map(r=>[r.rt,r.nama,r.nik,r.kk,r.alamat,r.no_rumah,r.blok,r.wa,'Tanpa akun (didata RT)',r.jumlah_jiwa,r.foto?'Ada':'Belum'])]
+    : [['RT','No KK','Kepala Keluarga','Alamat','No Rumah','Nama Anggota','NIK','Hubungan','Status'], ...w.flatMap(p=>S.anggota.filter(a=>a.profile_id===p.id).map(a=>[p.rt,p.kk,p.nama,p.alamat,p.no_rumah,a.nama,a.nik,a.hubungan,a.status])), ...manual.map(r=>[r.rt,r.kk,r.nama,r.alamat,r.no_rumah,r.nama,r.nik,'Kepala Keluarga','Tanpa akun, rincian anggota belum didata ('+r.jumlah_jiwa+' jiwa)'])];
   return '\ufeff'+rows.map(r=>r.map(selCsv).join(';')).join('\r\n');
 }
 function unduh(jenis){
@@ -442,6 +444,67 @@ function unduh(jenis){
   a.href=URL.createObjectURL(new Blob([buatCsv(jenis)],{type:'text/csv;charset=utf-8'}));
   a.download=(jenis==='kk'?'rekap-kk-':'anggota-keluarga-')+hariIni()+'.csv';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+/* ===== RUMAH TANPA AKUN (didata Ketua RT) ===== */
+const rumahSaya = () => (S.rumah||[]).filter(r=>S.me?.role!=='admin_rt' || r.rt===S.me.rt);
+const sudahPunyaAkun = r => S.profiles.some(p=>(r.kk&&p.kk===r.kk)||(r.nik&&p.nik===r.nik)) || S.anggota.some(a=>r.nik&&a.nik===r.nik);
+const rumahHitung = () => rumahSaya().filter(r=>!sudahPunyaAkun(r));
+const bolehKelolaRumah = rt => !!S.me && (isSuper() || (S.me.role==='admin_rt' && (!rt || rt===S.me.rt)));
+function panelRumah(){
+  if(!S.me || !['super_admin','rw','dukuh','admin_rt'].includes(S.me.role)) return '';
+  const list=rumahSaya();
+  const baris=r=>`<div class="p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"><div><div class="font-bold text-sm">${esc(r.nama)} <span class="text-xs font-normal text-sky-700">(${esc(r.rt)})</span></div><div class="text-xs text-slate-500">${esc(r.alamat)} No. ${esc(r.no_rumah)} • ${Number(r.jumlah_jiwa)} jiwa • Foto: ${r.foto?'ada':'belum'}${r.keterangan?' • '+esc(r.keterangan):''}</div>${sudahPunyaAkun(r)?'<div class="text-[11px] font-bold text-amber-700">Sudah punya akun, hapus agar tidak dobel</div>':''}</div><div class="flex gap-3 shrink-0"><button onclick="modalRumahManual('${esc(r.id)}')" class="text-xs font-bold text-emerald-700">${bolehKelolaRumah(r.rt)?'Lihat / Ubah':'Lihat'}</button>${bolehKelolaRumah(r.rt)?`<button onclick="hapusRumahManual('${esc(r.id)}')" class="text-xs font-bold text-rose-600">Hapus</button>`:''}</div></div>`;
+  return `<div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"><div><h3 class="font-bold">Rumah Tanpa Akun</h3><p class="text-[11px] text-slate-500">Warga yang belum punya akun, misalnya lansia tanpa HP.</p></div>${bolehKelolaRumah()?`<button onclick="modalRumahManual()" class="bg-emerald-600 text-white font-bold px-4 py-2.5 rounded-xl text-xs">Tambah Rumah</button>`:''}</div>${list.map(baris).join('')||empty('Belum ada data.')}</div>`;
+}
+async function modalRumahManual(id){
+  const r=id?(S.rumah||[]).find(x=>x.id===id):{rt:S.me?.rt||'RT 03',jumlah_jiwa:1};
+  if(!r) return;
+  let foto='';
+  if(pathAman(r.foto)){ const {data}=await sb.storage.from('rumah').createSignedUrl(r.foto,3600); foto=data?.signedUrl||''; }
+  const i=(n,l,v,x='')=>`<div><label class="${lbl}">${l}</label><input name="${n}" class="${inp}" value="${esc(v)}" ${x}></div>`;
+  const judul=mHead(id?'Data Rumah '+esc(r.nama):'Tambah Rumah Tanpa Akun')+(foto?`<img src="${esc(foto)}" alt="Foto depan rumah" class="w-full max-h-64 object-cover rounded-xl mb-3">`:'');
+  if(!bolehKelolaRumah(r.rt)) return modal(judul+`<div class="text-sm space-y-1"><p>${esc(r.alamat)} No. ${esc(r.no_rumah)}</p><p>NIK: ${esc(r.nik||'-')} • KK: ${esc(r.kk||'-')}</p><p>${Number(r.jumlah_jiwa)} jiwa • WA: ${esc(r.wa||'-')}</p><p>${esc(r.keterangan)}</p></div>`,true);
+  const pilihRt=S.me.role==='admin_rt'?[S.me.rt]:['RT 03','RT 04'];
+  modal(judul+`<form onsubmit="simpanRumahManual(event,${id?`'${esc(id)}'`:'null'})" class="space-y-3"><div><label class="${lbl}">Wilayah RT</label><select name="rt" class="${inp} bg-white">${pilihRt.map(x=>`<option ${x===r.rt?'selected':''}>${esc(x)}</option>`).join('')}</select></div>${i('nama','Nama Kepala Keluarga',r.nama,'required maxlength="80"')}${i('nik','NIK (boleh dikosongkan)',r.nik,'inputmode="numeric" maxlength="16"')}${i('kk','Nomor KK (boleh dikosongkan)',r.kk,'inputmode="numeric" maxlength="16"')}${i('jumlah_jiwa','Jumlah Jiwa di Rumah',r.jumlah_jiwa,'type="number" min="1" max="30" required')}${i('blok','Blok / Gang',r.blok,'maxlength="30"')}${i('wa','Nomor HP keluarga (jika ada)',r.wa,'maxlength="20"')}${isianRumah({alamat:r.alamat,no_rumah:r.no_rumah,foto_rumah:r.foto},true)}${i('keterangan','Keterangan',r.keterangan,'maxlength="120" placeholder="Contoh: lansia tinggal sendiri"')}<button class="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-sm">Simpan</button></form>`,true);
+}
+let sedangSimpanRumah=false;
+async function simpanRumahManual(e,id){
+  const form=e.target; const f=fd(e); if(sedangSimpanRumah) return;
+  const row={rt:f.rt,jumlah_jiwa:Number(f.jumlah_jiwa)||1};
+  for(const k of ['nama','nik','kk','alamat','no_rumah','blok','wa','keterangan']) row[k]=(f[k]||'').trim();
+  if(!row.nama||!row.alamat||!row.no_rumah) return toast('Nama, alamat, dan nomor rumah wajib diisi.','warn');
+  if([row.nik,row.kk].some(x=>x && !/^\d{16}$/.test(x))) return toast('NIK dan No. KK harus 16 digit, atau kosongkan.','warn');
+  sedangSimpanRumah=true;
+  try{
+    const lama=(S.rumah||[]).find(x=>x.id===id)?.foto;
+    const tulis=id?sb.from('rumah_warga').update(row).eq('id',id):sb.from('rumah_warga').insert(row);
+    const {data,error}=await tulis.select('id').single();
+    if(error) return toast(pesan(error),'err');
+    const file=form.elements?.foto_rumah?.files?.[0];
+    const gagalFoto=file?!(await unggahFotoRumah(data.id,file,lama)):false;
+    closeModal(); toast(gagalFoto?'Data tersimpan, tetapi foto gagal. Buka datanya lalu coba lagi.':'Data rumah disimpan.',gagalFoto?'warn':undefined);
+    await refresh();
+  } finally { sedangSimpanRumah=false; }
+}
+async function unggahFotoRumah(id,file,lama){
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)) return false;
+  const kecil=await perkecil(file).catch(()=>null);
+  if(!kecil || kecil.size>2*1024*1024) return false;
+  const path=id+'/'+Date.now()+(kecil.type==='image/webp'?'.webp':'.jpg');
+  const {error}=await sb.storage.from('rumah').upload(path,kecil,{contentType:kecil.type});
+  if(error) return false;
+  const {error:gagal}=await sb.from('rumah_warga').update({foto:path}).eq('id',id).select('id').single();
+  if(gagal){ await sb.storage.from('rumah').remove([path]); return false; }
+  if(pathAman(lama)) await sb.storage.from('rumah').remove([lama]);
+  return true;
+}
+// Foto dihapus dulu: setelah barisnya hilang, RT tidak lagi berhak atas foldernya
+async function hapusRumahManual(id){
+  if(!confirm('Hapus data rumah ini beserta fotonya? Tidak bisa dibatalkan.')) return;
+  const {data}=await sb.storage.from('rumah').list(id);
+  if(data?.length){ const {error}=await sb.storage.from('rumah').remove(data.map(x=>id+'/'+x.name)); if(error) return toast('Foto gagal dihapus: '+error.message,'err'); }
+  await mut(sb.from('rumah_warga').delete().eq('id',id),'Data rumah dihapus.');
 }
 
 /* ===== STRUKTUR PENGURUS ===== */
@@ -570,10 +633,11 @@ function viewRt(){
   const antre=S.surat.filter(s=>s.status==='Menunggu RT').length, pendAkun=wargas.filter(w=>w.status_akun!=='Aktif').length;
   let p='';
   if(S.rtTab==='surat') p=`<div class="bg-white p-5 rounded-2xl border border-slate-200"><h3 class="font-bold mb-3">Pengajuan Surat Warga ${esc(m.rt)}</h3><div class="space-y-3">${S.surat.map(s=>`<div class="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><div class="flex flex-wrap items-center gap-2"><span class="font-bold text-sm">${esc(s.nama_pemohon)}</span><span class="text-xs text-slate-500">(${esc(s.blok)})</span>${badge(s.status)}</div><div class="text-xs font-semibold mt-1">${esc(s.jenis)}</div><div class="text-xs text-slate-500">${esc(s.keperluan)}</div></div>${s.status==='Menunggu RT'?`<button onclick="rpc('verifikasi_surat_rt',{p_id:${s.id}},'Surat diverifikasi & diteruskan ke RW.')" class="bg-sky-600 hover:bg-sky-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shrink-0"><i class="fa-solid fa-check mr-1"></i>Verifikasi & Teruskan</button><button onclick="tolakSurat(${s.id})" class="text-rose-600 font-bold text-xs px-3 py-2">Tolak</button>`:s.status==='Ditolak'?'':`<span class="text-xs font-semibold text-emerald-700"><i class="fa-solid fa-circle-check mr-1"></i>Sudah Diteruskan</span>`}</div>`).join('')||empty('Tidak ada pengajuan surat.')}</div></div>`;
+  if(S.rtTab==='rumah') p=panelRumah();
   if(S.rtTab==='struktur') p=strukturPengurus();
   if(S.rtTab==='akun') p=`<div class="bg-white p-5 rounded-2xl border border-slate-200"><h3 class="font-bold mb-3">Akun Kepala Keluarga ${esc(m.rt)}</h3>${rekapPanel()}<div class="space-y-3">${wargas.map(w=>wargaRow(w,true)).join('')||empty('Belum ada warga terdaftar.')}</div></div>`;
   if(S.rtTab==='iuran') p=`<div class="bg-white p-5 rounded-2xl border border-slate-200"><h3 class="font-bold mb-3">Klaim Iuran Menunggu Konfirmasi</h3><p class="text-xs text-slate-500 mb-3">Konfirmasi hanya setelah dana benar-benar masuk ke rekening/QRIS RW.</p><div class="space-y-3">${pend.map(i=>`<div class="p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3"><div><div class="font-bold text-sm">${esc(nm(i.profile_id)?.nama||'-')}</div><div class="text-xs text-slate-500">Iuran ${esc(i.bulan)} • ${rp(i.nominal)} • klaim ${tgl(i.created_at)}</div></div><button onclick="rpc('konfirmasi_iuran',{p_id:${i.id}},'Iuran dikonfirmasi & masuk Kas RW.')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shrink-0">Konfirmasi Lunas</button></div>`).join('')||empty('Tidak ada klaim iuran.')}</div></div>`;
-  return `<section class="space-y-5 fade-in"><div class="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><span class="text-xs font-bold bg-sky-100 text-sky-800 px-2.5 py-0.5 rounded-full">WILAYAH ${esc(m.rt)}</span><h2 class="text-xl font-extrabold mt-1">Dashboard Admin Ketua ${esc(m.rt)}</h2><p class="text-xs text-slate-500">Verifikasi surat, aktivasi akun KK baru, dan konfirmasi iuran.</p></div><div class="flex gap-3 text-center"><div class="bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl"><div class="text-lg font-extrabold text-amber-600">${antre}</div><div class="text-[11px] text-slate-500">Surat Antre</div></div><div class="bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl"><div class="text-lg font-extrabold text-sky-600">${pendAkun}</div><div class="text-[11px] text-slate-500">Akun Pending</div></div></div></div><div class="flex flex-wrap gap-2">${[['surat','Antrean Surat'],['akun','Aktivasi Akun'],['iuran','Konfirmasi Iuran'],['struktur','Struktur Pengurus']].map(([k,l])=>pill(S.rtTab===k,`S.rtTab='${k}';render()`,l,'sky')).join('')}</div>${p}</section>`;
+  return `<section class="space-y-5 fade-in"><div class="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><span class="text-xs font-bold bg-sky-100 text-sky-800 px-2.5 py-0.5 rounded-full">WILAYAH ${esc(m.rt)}</span><h2 class="text-xl font-extrabold mt-1">Dashboard Admin Ketua ${esc(m.rt)}</h2><p class="text-xs text-slate-500">Verifikasi surat, aktivasi akun KK baru, dan konfirmasi iuran.</p></div><div class="flex gap-3 text-center"><div class="bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl"><div class="text-lg font-extrabold text-amber-600">${antre}</div><div class="text-[11px] text-slate-500">Surat Antre</div></div><div class="bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl"><div class="text-lg font-extrabold text-sky-600">${pendAkun}</div><div class="text-[11px] text-slate-500">Akun Pending</div></div></div></div><div class="flex flex-wrap gap-2">${[['surat','Antrean Surat'],['akun','Aktivasi Akun'],['iuran','Konfirmasi Iuran'],['rumah','Rumah Tanpa Akun'],['struktur','Struktur Pengurus']].map(([k,l])=>pill(S.rtTab===k,`S.rtTab='${k}';render()`,l,'sky')).join('')}</div>${p}</section>`;
 }
 const noAccess = () => `<div class="max-w-md mx-auto bg-white p-8 rounded-2xl border border-slate-200 text-center"><i class="fa-solid fa-lock text-3xl text-slate-300"></i><p class="mt-3 text-sm text-slate-600">Halaman ini khusus pengurus. Silakan masuk dengan akun yang sesuai.</p></div>`;
 function wargaRow(w,aksi=true){ const a=w.status_akun==='Aktif';
@@ -594,6 +658,7 @@ function viewDukuh(){
   ${card('Pengumuman untuk Warga',`<form onsubmit="pengumumanBaru(event)" class="space-y-3"><input name="judul" required placeholder="Judul" class="${inp}"><div class="grid grid-cols-2 gap-3"><select name="kategori" class="${inp} bg-white"><option>Kegiatan</option><option>Bansos</option><option>Kesehatan</option><option>Keamanan</option></select><input name="jadwal" placeholder="Jadwal (opsional)" class="${inp}"></div><textarea name="isi" rows="3" required placeholder="Isi pengumuman" class="${inp}"></textarea><button class="w-full bg-slate-900 text-white font-bold py-2.5 rounded-xl text-sm">Terbitkan</button></form>`)}
   ${card('Pengajuan Surat',S.surat.map(s=>`<div class="p-3 rounded-xl border border-slate-200"><div class="flex flex-wrap gap-2 items-center"><span class="font-bold text-sm">${esc(s.nama_pemohon)}</span><span class="text-xs text-slate-500">${esc(s.rt)}</span>${badge(s.status)}</div><div class="text-xs text-slate-600 mt-1">${esc(s.jenis)} — ${esc(s.keperluan)}</div></div>`).join('')||empty('Belum ada surat.'))}
   ${card('Rekap Pendataan Warga',rekapPanel())}
+  ${panelRumah()}
   ${strukturPengurus()}
   ${card('Data Warga',wargas.map(w=>wargaRow(w,false)).join('')||empty('Belum ada warga.'))}
   ${card('Laporan Warga',S.laporan.map(l=>`<div class="p-3 rounded-xl border border-slate-200"><div class="text-xs font-bold">${esc(l.kategori)} • ${esc(l.pelapor)} (${esc(l.rt)})</div><p class="text-xs text-slate-600 mt-1">${esc(l.detail)}</p></div>`).join('')||empty('Belum ada laporan.'))}</section>`;
@@ -614,12 +679,13 @@ function viewRw(){
     ${card('Teruskan Info Resmi Pemerintah',`<form onsubmit="pemdaBaru(event)" class="space-y-3"><div class="grid grid-cols-2 gap-3"><div><label class="${lbl}">Tingkat</label><select name="tingkat" class="${inp} bg-white"><option value="Kalurahan">Kalurahan</option><option value="Kecamatan">Kapanewon / Kec.</option><option value="Kabupaten">Kabupaten</option></select></div><div><label class="${lbl}">Instansi</label><input name="instansi" required class="${inp}"></div></div><div><label class="${lbl}">Judul</label><input name="judul" required class="${inp}"></div><div><label class="${lbl}">Ringkasan</label><textarea name="ringkasan" rows="3" required class="${inp}"></textarea></div><button class="w-full bg-sky-700 hover:bg-sky-800 text-white font-bold py-2.5 rounded-xl text-sm">Tampilkan di Portal Publik</button></form><div class="mt-4 space-y-1.5">${S.pemda.map(b=>`<div class="flex items-center justify-between text-xs border-t border-slate-100 pt-1.5"><span class="truncate">${esc(b.judul)}</span><button onclick="hapusPublik('info_pemda',${b.id})" aria-label="Hapus" class="text-slate-300 hover:text-rose-600 ml-2"><i class="fa-solid fa-trash"></i></button></div>`).join('')}</div>`)}</div>`;
   if(S.rwTab==='iuran') p=card('Klaim Iuran Menunggu Konfirmasi',`<div class="space-y-3">${S.iuran.filter(i=>i.status==='Menunggu Konfirmasi').map(i=>`<div class="p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3"><div><div class="font-bold text-sm">${esc(nm(i.profile_id)?.nama||'-')} <span class="text-xs font-normal text-slate-500">${esc(nm(i.profile_id)?.rt||'')}</span></div><div class="text-xs text-slate-500">Iuran ${esc(i.bulan)} • ${rp(i.nominal)}</div></div><button onclick="rpc('konfirmasi_iuran',{p_id:${i.id}},'Iuran dikonfirmasi & masuk Kas RW.')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shrink-0">Konfirmasi Lunas</button></div>`).join('')||empty('Tidak ada klaim iuran.')}</div>`);
   if(S.rwTab==='warga') p=card('Rekapitulasi Kepala Keluarga Se-RW',`${rekapPanel()}<select onchange="S.rwFilter=this.value;render()" class="${inp} bg-white font-semibold mb-3 sm:w-72"><option value="ALL" ${S.rwFilter==='ALL'?'selected':''}>Semua Wilayah</option><option ${S.rwFilter==='RT 03'?'selected':''}>RT 03</option><option ${S.rwFilter==='RT 04'?'selected':''}>RT 04</option></select><div class="space-y-3">${list.map(w=>wargaRow(w)).join('')||empty('Belum ada warga.')}</div>`);
+  if(S.rwTab==='rumah') p=panelRumah();
   if(S.rwTab==='struktur') p=strukturPengurus();
   if(S.rwTab==='menu') p=panelMenu(card);
   if(S.rwTab==='data') p=panelData(card);
   if(S.rwTab==='pengaturan') p=panelPengaturan(card);
   if(S.rwTab==='pengurus') p=card('Tambah Pengurus Baru',`<form onsubmit="tambahAdmin(event)" class="grid sm:grid-cols-2 gap-3"><input name="nama" required placeholder="Nama pengurus" class="${inp}"><input name="id" required placeholder="NIK 16 digit atau email" autocomplete="off" class="${inp}"><input name="sandi" type="password" required minlength="8" placeholder="Kata sandi awal (min. 8)" autocomplete="new-password" class="${inp}"><select name="role" class="${inp} bg-white">${Object.entries(ROLE).filter(([k])=>k!=='warga').map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select><select name="rt" class="${inp} bg-white"><option value="">RT - (wajib untuk Admin RT)</option><option>RT 03</option><option>RT 04</option></select><button class="bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-sm">Tambah Pengurus</button></form>`)+'<div class="h-5"></div>'+card('Atur Peran Pengurus',`<p class="text-xs text-slate-500 mb-3">Orangnya harus sudah punya akun. Pilih peran, lalu Simpan.</p><div class="space-y-3">${S.profiles.filter(x=>x.id!==m.id).map(x=>`<div class="p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><div class="font-bold text-sm">${esc(x.nama||'(belum isi nama)')}</div><div class="text-xs text-slate-500">NIK: ${esc(x.nik||'-')} • ${ROLE[x.role]}</div></div><div class="flex flex-wrap gap-2"><select id="role-${x.id}" class="${inp} bg-white w-auto">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}" ${x.role===k?'selected':''}>${l}</option>`).join('')}</select><select id="rt-${x.id}" class="${inp} bg-white w-auto"><option value="">RT -</option><option ${x.rt==='RT 03'?'selected':''}>RT 03</option><option ${x.rt==='RT 04'?'selected':''}>RT 04</option></select><button onclick="simpanPeran('${x.id}')" class="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs">Simpan</button></div></div>`).join('')||empty('Belum ada akun lain.')}</div>`);
-  const tabs=[['surat','Persetujuan Surat'],['kas','Kelola Kas'],['iuran','Konfirmasi Iuran'],['pengumuman','Pengumuman'],['warga','Rekap Warga'],['struktur','Struktur Pengurus'],...(isSuper()?[['publikasi','Blog & Info Pemda'],['pengurus','Kelola Pengurus'],['menu','Kelola Menu'],['data','Bersihkan Data'],['pengaturan','Pengaturan']]:[])];
+  const tabs=[['surat','Persetujuan Surat'],['kas','Kelola Kas'],['iuran','Konfirmasi Iuran'],['pengumuman','Pengumuman'],['warga','Rekap Warga'],['rumah','Rumah Tanpa Akun'],['struktur','Struktur Pengurus'],...(isSuper()?[['publikasi','Blog & Info Pemda'],['pengurus','Kelola Pengurus'],['menu','Kelola Menu'],['data','Bersihkan Data'],['pengaturan','Pengaturan']]:[])];
   return `<section class="space-y-5 fade-in"><div class="bg-gradient-to-r from-slate-900 to-slate-800 text-white p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><span class="text-xs font-bold bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">${isSuper()?'SUPER ADMIN':'ADMIN RW'}</span><h2 class="text-xl font-extrabold mt-1">${isSuper()?'Pusat Kendali Super Admin':'Pusat Kendali Ketua RW'}</h2><p class="text-xs text-slate-300">Penerbitan surat resmi, buku kas umum, dan publikasi.</p></div><div class="grid grid-cols-3 gap-2 text-center"><div class="bg-white/10 px-3 py-2 rounded-xl"><div class="text-lg font-extrabold text-amber-300">${siap}</div><div class="text-[10px] text-slate-300">Siap Terbit</div></div><div class="bg-white/10 px-3 py-2 rounded-xl"><div class="text-lg font-extrabold text-emerald-300">${wargas.length}</div><div class="text-[10px] text-slate-300">Total KK</div></div><div class="bg-white/10 px-3 py-2 rounded-xl"><div class="text-sm font-extrabold text-sky-300 pt-1.5">${rp(saldo())}</div><div class="text-[10px] text-slate-300">Kas RW</div></div></div></div><div class="flex flex-wrap gap-2">${tabs.map(([k,l])=>pill(S.rwTab===k,`S.rwTab='${k}';render()`,l,'amber')).join('')}</div>${p}</section>`;
 }
 
