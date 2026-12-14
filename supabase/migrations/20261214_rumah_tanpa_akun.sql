@@ -24,7 +24,10 @@ create policy rumah_warga_kelola on public.rumah_warga for all to authenticated
   using (public.current_role_name() = 'super_admin' or (public.current_role_name() = 'admin_rt' and rt = public.current_rt()))
   with check (public.current_role_name() = 'super_admin' or (public.current_role_name() = 'admin_rt' and rt = public.current_rt()));
 revoke all on public.rumah_warga from anon, authenticated;
-grant select, insert, update, delete on public.rumah_warga to authenticated;
+-- id tidak boleh dipilih klien: id dipakai sebagai nama folder foto
+grant select, delete on public.rumah_warga to authenticated;
+grant insert (rt,nama,nik,kk,alamat,no_rumah,blok,wa,jumlah_jiwa,keterangan,foto) on public.rumah_warga to authenticated;
+grant update (rt,nama,nik,kk,alamat,no_rumah,blok,wa,jumlah_jiwa,keterangan,foto) on public.rumah_warga to authenticated;
 
 -- Foto: folder bernama id rumah; RT hanya untuk rumah di wilayahnya
 create or replace function public.boleh_rumah(p_folder text) returns boolean
