@@ -38,7 +38,7 @@ const SB_URL = 'https://cqkcjxrdwqlgmzzphvmn.supabase.co';
 const SB_KEY = 'sb_publishable_QhZQQj6g_zKWXUqrMNjz4g_5txmt3Uf';
 const sb = supabase.createClient(SB_URL, SB_KEY);
 
-const S = { me:null, view:'publik', authTab:'login', wTab:'surat', rtTab:'surat', rwTab:'surat', dkTab:'surat', cari:'', dataRt:'ALL', dataStatus:'ALL', pemdaFilter:'ALL',
+const S = { me:null, view:'publik', authTab:'login', wTab:'surat', rtTab:'surat', rwTab:'surat', dkTab:'surat', bdTab:'konfirmasi', klaim:[], belum:[], cari:'', dataRt:'ALL', dataStatus:'ALL', pemdaFilter:'ALL',
   settings:{title:'Website Dusun & Portal RW', subtitle:'Wilayah RT 03 & RT 04 • Kalurahan Wedomartani, Kapanewon Ngemplak, Kab. Sleman'},
   halaman:[], kontak:{}, pengurus:[], page:'beranda', editHal:null, pemda:[], blog:[], pengumuman:[], kas:[], umkm:[], surat:[], anggota:[], laporan:[], iuran:[], profiles:[] };
 
@@ -64,7 +64,7 @@ function closeModal(){ $('modal-root').innerHTML=''; }
 const mHead = t => `<div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4"><h3 class="font-extrabold text-base">${t}</h3><button onclick="closeModal()" aria-label="Tutup" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button></div>`;
 const saldo = () => S.kas.reduce((a,k)=>k.jenis==='masuk'?a+k.nominal:a-k.nominal,0);
 const isSuper = () => S.me?.role==='super_admin';
-const ROLE = {warga:'Warga',admin_rt:'Admin RT',rw:'Admin RW',dukuh:'Dukuh',super_admin:'Super Admin'};
+const ROLE = {warga:'Warga',admin_rt:'Admin RT',rw:'Admin RW',dukuh:'Dukuh',bendahara:'Bendahara',super_admin:'Super Admin'};
 const lengkap = w => !!(w.nama && w.kk && w.rt);
 const pesan = e => e.code==='42501' ? 'Belum bisa: akun belum diaktifkan atau Anda tidak berwenang.' : e.message;
 const badge = s => { const m={'Ditolak':['rose','Ditolak'],'Disetujui Dukuh':['emerald','Disetujui / Siap Cetak'],'Menunggu Dukuh':['indigo','Disetujui RW (Menunggu Dukuh)'],'Menunggu RW':['sky','Terverifikasi RT (Menunggu RW)'],'Menunggu RT':['amber','Menunggu Verifikasi RT']}[s]||['slate',s]; return `<span class="text-[11px] font-bold bg-${m[0]}-100 text-${m[0]}-800 px-2.5 py-0.5 rounded-full">${esc(m[1])}</span>`; };
@@ -85,6 +85,10 @@ async function loadPrivate(){
   const o=(t,c,a=false)=>q(sb.from(t).select('*').order(c,{ascending:a}));
   const [pg,ks,um,su,an,lp,iu,pr,rm,kl]=await Promise.all([o('pengumuman','created_at'),o('kas','id'),o('umkm','created_at'),o('surat','created_at'),o('anggota_keluarga','id',true),o('laporan','created_at'),o('iuran','created_at'),o('profiles','created_at',true),o('rumah_warga','created_at',true),o('surat_keluar','id')]);
   Object.assign(S,{pengumuman:pg||[],kas:ks||[],umkm:um||[],surat:su||[],anggota:an||[],laporan:lp||[],iuran:iu||[],profiles:pr||[],rumah:rm||[],keluar:kl||[]});
+  // Bendahara/RW: daftar iuran dengan nama saja, tanpa membuka data pribadi warga
+  const uang=S.me.role==='bendahara';
+  S.klaim=uang?(await q(sb.rpc('rekap_iuran')))||[]:[];
+  S.belum=uang?(await q(sb.rpc('belum_iuran',{p_bulan:bulanIni()})))||[]:[];
 }
 // Isi beranda yang bisa diubah Super Admin; nilai di bawah dipakai kalau belum diisi
 const FOTO = ['hero_img','tentang_img'];
@@ -112,7 +116,7 @@ async function hydrate(){
 async function refresh(){ await Promise.all([loadPrivate(),loadHalaman()]); render(); }
 
 /* ===== NAVIGASI ===== */
-const TAB_AKUN = { warga:'wTab', rt:'rtTab', rw:'rwTab', dukuh:'dkTab' };
+const TAB_AKUN = { warga:'wTab', rt:'rtTab', rw:'rwTab', dukuh:'dkTab', bendahara:'bdTab' };
 const alamatPortal = () => '#portal/'+S.view+(TAB_AKUN[S.view]?'/'+S[TAB_AKUN[S.view]]:'');
 function go(view){ const dariPublik=S.view==='publik'; S.view=view; if(view==='publik') S.page='beranda';
   // masuk akun dari halaman umum dicatat di riwayat, supaya tombol kembali bekerja wajar
@@ -125,7 +129,7 @@ function dariHash(){ const h=location.hash;
   else { S.view='publik'; S.page='beranda'; }
   render(); window.scrollTo({top:0}); }
 const buka = p => { if(location.hash==='#/'+p) dariHash(); else location.hash='#/'+p; };
-function goPortal(tab){ if(tab) S.authTab=tab; go(!S.me?'warga':({warga:'warga',admin_rt:'rt',rw:'rw',super_admin:'rw',dukuh:'dukuh'}[S.me.role]||'warga')); }
+function goPortal(tab){ if(tab) S.authTab=tab; go(!S.me?'warga':({warga:'warga',admin_rt:'rt',rw:'rw',super_admin:'rw',dukuh:'dukuh',bendahara:'bendahara'}[S.me.role]||'warga')); }
 
 /* ===== AUTH ===== */
 async function doLogin(e){ const f=fd(e); const id=f.nik.trim();
@@ -783,6 +787,33 @@ function dasborData(){
     <div id="daftarData">${isiDaftar()}</div></div>`;
 }
 
+/* ===== BENDAHARA ===== */
+function csvKas(){
+  const rows=[['Tanggal','Keterangan','Pemasukan','Pengeluaran'], ...S.kas.slice().reverse().map(k=>[k.tanggal,k.keterangan,k.jenis==='masuk'?k.nominal:'',k.jenis==='masuk'?'':k.nominal])];
+  return '\ufeff'+rows.map(r=>r.map(selCsv).join(';')).join('\r\n');
+}
+function unduhKas(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csvKas()],{type:'text/csv;charset=utf-8'}));
+  a.download='buku-kas-'+hariIni()+'.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function viewBendahara(){
+  const m=S.me; if(!m||m.role!=='bendahara') return noAccess();
+  const antre=S.klaim.filter(i=>i.status==='Menunggu Konfirmasi'), lunas=S.klaim.filter(i=>i.status==='Lunas'&&i.bulan===bulanIni());
+  const masuk=S.kas.filter(k=>k.jenis==='masuk').reduce((a,k)=>a+k.nominal,0), keluar=S.kas.filter(k=>k.jenis!=='masuk').reduce((a,k)=>a+k.nominal,0);
+  const baris=(i,kanan)=>`<div class="p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"><div><div class="font-bold text-sm">${esc(i.nama||'-')} <span class="text-xs font-normal text-sky-700">(${esc(i.rt||'RT -')})</span></div>${i.bulan?`<div class="text-xs text-slate-500">Iuran ${esc(i.bulan)} • ${rp(i.nominal)}</div>`:''}</div>${kanan}</div>`;
+  let p='';
+  if(S.bdTab==='konfirmasi') p=card('Klaim Iuran Menunggu Konfirmasi',`<p class="text-xs text-slate-500 mb-3">Konfirmasi hanya setelah uangnya benar-benar masuk. Setelah dikonfirmasi, otomatis tercatat di Buku Kas.</p><div class="space-y-3">${antre.map(i=>baris(i,`<button onclick="rpc('konfirmasi_iuran',{p_id:${Number(i.id)}},'Iuran dikonfirmasi & masuk Kas RW.')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs">Konfirmasi Lunas</button>`)).join('')||empty('Tidak ada klaim iuran.')}</div>`);
+  if(S.bdTab==='belum') p=card(`Belum Bayar Bulan ${bulanIni()}`,`<p class="text-xs text-slate-500 mb-3">Hanya keluarga yang sudah punya akun aktif.</p><div class="space-y-2">${S.belum.map(i=>baris(i,'<span class="text-xs font-bold text-rose-600">Belum bayar</span>')).join('')||empty('Semua sudah membayar.')}</div>`);
+  if(S.bdTab==='riwayat') p=card('Riwayat Iuran',`<div class="space-y-2">${S.klaim.map(i=>baris(i,`<span class="text-xs font-bold ${i.status==='Lunas'?'text-emerald-700':'text-amber-700'}">${esc(i.status)}</span>`)).join('')||empty('Belum ada iuran.')}</div>`);
+  if(S.bdTab==='kas') p=card('Catat Transaksi Kas',`<form onsubmit="kasBaru(event)" class="grid sm:grid-cols-2 gap-3"><select name="jenis" aria-label="Jenis" class="${inp} bg-white"><option value="masuk">Pemasukan (+)</option><option value="keluar">Pengeluaran (-)</option></select><input name="nominal" type="number" required min="1000" placeholder="Nominal (Rp)" aria-label="Nominal" class="${inp}"><input name="ket" required placeholder="Keterangan" aria-label="Keterangan" class="${inp} sm:col-span-2"><button class="bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-sm sm:col-span-2">Simpan ke Buku Kas</button></form>`)
+    +card('Buku Kas RW',`<button onclick="unduhKas()" class="border border-emerald-700 text-emerald-800 font-bold px-3.5 py-2 rounded-xl text-xs mb-3"><i class="fa-solid fa-file-excel mr-1"></i>Unduh Buku Kas</button><div class="divide-y divide-slate-100">${kasRows()}</div>`);
+  return kerangka({ lencana:'BENDAHARA', judul:'Keuangan RW', ket:'Iuran warga dan buku kas umum.',
+    angka:[[rp(saldo()),'Saldo Kas'],[rp(masuk),'Pemasukan'],[rp(keluar),'Pengeluaran'],[rp(lunas.reduce((a,i)=>a+Number(i.nominal),0)),'Iuran Lunas Bulan Ini']], kunci:'bdTab', isi:p,
+    tabs:[['konfirmasi','fa-money-check-dollar','Konfirmasi Iuran',antre.length],['belum','fa-user-clock','Belum Bayar',S.belum.length],['riwayat','fa-clock-rotate-left','Riwayat Iuran'],['kas','fa-wallet','Buku Kas']] });
+}
+
 function viewDukuh(){
   const m=S.me; if(!m||m.role!=='dukuh') return noAccess();
   const wargas=S.profiles.filter(p=>p.role==='warga'), antre=S.surat.filter(s=>s.status==='Menunggu Dukuh').length;
@@ -827,7 +858,7 @@ function viewRw(){
 function render(){
   const y=window.scrollY;
   // sebelum sesi diperiksa, jangan tampilkan formulir masuk atau "khusus pengurus"
-  const body=S.view!=='publik'&&S.siap===false?'<div class="text-center text-sm text-slate-500 py-16">Memuat akun...</div>':{publik:viewPublik,warga:viewWarga,rt:viewRt,rw:viewRw,dukuh:viewDukuh}[S.view]();
+  const body=S.view!=='publik'&&S.siap===false?'<div class="text-center text-sm text-slate-500 py-16">Memuat akun...</div>':{publik:viewPublik,warga:viewWarga,rt:viewRt,rw:viewRw,dukuh:viewDukuh,bendahara:viewBendahara}[S.view]();
   if(S.view!=='publik'&&S.siap) history.replaceState(null,'',alamatPortal());
   $('app').innerHTML = header()+`<main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">${body}</main>`+footer();
   window.scrollTo({top:y});
