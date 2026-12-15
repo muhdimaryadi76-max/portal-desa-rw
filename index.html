@@ -614,6 +614,66 @@ function modalSurat(id){ const s=S.surat.find(x=>x.id===id); if(!s) return;
     +(s.status==='Disetujui Dukuh'?'<button onclick="cetakSurat()" class="mt-4 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm"><i class="fa-solid fa-print mr-1.5"></i>Cetak / Simpan PDF</button>':'<p class="mt-3 text-xs text-slate-500 text-center">Bisa dicetak setelah disahkan Dukuh.</p>'),true); }
 
 /* ===== KOMPONEN HALAMAN ===== */
+/* ===== NOTIFIKASI ===== */
+const sudahBaca = () => { try{ return new Set(JSON.parse(localStorage.getItem('baca-'+S.me.id)||'[]')); }catch{ return new Set(); } };
+function daftarNotif(){
+  const m=S.me; if(!m) return [];
+  const r=m.role, sup=r==='super_admin', out=[];
+  // tugas: hilang sendiri setelah dikerjakan. kabar: ditandai sudah dibaca setelah lonceng dibuka
+  const tugas=(n,teks,ikon,view,tab)=>{ if(n) out.push({n,teks:n+' '+teks,ikon,view,tab}); };
+  const kabar=(kunci,teks,ikon,view,tab)=>out.push({kunci,teks,ikon,view,tab});
+  const antre=(status,rt)=>S.surat.filter(x=>x.status===status && (!rt || x.rt===rt)).length;
+  const klaim=(rt)=>S.iuran.filter(i=>i.status==='Menunggu Konfirmasi' && (!rt || S.profiles.find(p=>p.id===i.profile_id)?.rt===rt)).length;
+  const aktivasi=(rt)=>S.profiles.filter(w=>w.role==='warga' && w.status_akun!=='Aktif' && lengkap(w) && (!rt || w.rt===rt)).length;
+  if(r==='admin_rt'){
+    tugas(antre('Menunggu RT',m.rt),'surat menunggu verifikasi RT','fa-file-signature','rt','surat');
+    tugas(aktivasi(m.rt),'akun warga menunggu aktivasi','fa-user-check','rt','akun');
+    tugas(klaim(m.rt),'klaim iuran menunggu konfirmasi','fa-wallet','rt','iuran');
+  }
+  if(r==='rw' || sup){
+    if(sup) tugas(antre('Menunggu RT'),'surat masih di tahap RT','fa-file-signature','rw','surat');
+    tugas(antre('Menunggu RW'),'surat menunggu persetujuan RW','fa-file-signature','rw','surat');
+    if(sup) tugas(antre('Menunggu Dukuh'),'surat menunggu pengesahan Dukuh','fa-stamp','rw','surat');
+    tugas(klaim(),'klaim iuran menunggu konfirmasi','fa-wallet','rw','iuran');
+    if(sup) tugas(aktivasi(),'akun warga menunggu aktivasi','fa-user-check','rw','warga');
+  }
+  if(r==='dukuh'){
+    tugas(antre('Menunggu Dukuh'),'surat menunggu pengesahan Dukuh','fa-stamp','dukuh','surat');
+    S.laporan.slice(0,5).forEach(l=>kabar('l'+l.id,'Laporan warga: '+l.kategori+' dari '+l.pelapor,'fa-bullhorn','dukuh','laporan'));
+  }
+  if(r==='bendahara') tugas((S.klaim||[]).filter(i=>i.status==='Menunggu Konfirmasi').length,'klaim iuran menunggu konfirmasi','fa-wallet','bendahara','konfirmasi');
+  if(r==='warga'){
+    if(m.status_akun==='Aktif' && !S.iuran.some(i=>i.profile_id===m.id && i.bulan===bulanIni())) out.push({n:1,teks:'Iuran bulan ini belum dibayar',ikon:'fa-wallet',view:'warga',tab:'kas'});
+    const status={'Menunggu RW':'sudah diverifikasi RT, menunggu RW','Menunggu Dukuh':'sudah disetujui RW, menunggu Dukuh','Disetujui Dukuh':'sudah disahkan Dukuh, siap dicetak','Ditolak':'ditolak'};
+    S.surat.filter(x=>x.pemohon_id===m.id && status[x.status]).slice(0,8).forEach(x=>kabar('s'+x.id+x.status, x.jenis+' '+status[x.status]+(x.status==='Ditolak'&&x.alasan_tolak?': '+x.alasan_tolak:''),'fa-file-signature','warga','surat'));
+    S.iuran.filter(i=>i.profile_id===m.id && i.status==='Lunas').slice(0,3).forEach(i=>kabar('i'+i.id,'Iuran '+i.bulan+' sudah dikonfirmasi','fa-circle-check','warga','kas'));
+    S.pengumuman.slice(0,3).forEach(p=>kabar('p'+p.id,'Pengumuman: '+p.judul,'fa-bullhorn','warga','info'));
+  }
+  return out;
+}
+function jumlahNotif(){ const baca=sudahBaca(); return daftarNotif().reduce((a,x)=>a+(x.kunci?(baca.has(x.kunci)?0:1):x.n),0); }
+function isiLonceng(){ const n=jumlahNotif(); return '<i class="fa-solid fa-bell"></i>'+(n?`<span class="absolute -top-2 -right-2 bg-rose-600 text-white text-[10px] font-extrabold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">${n>99?'99+':n}</span>`:''); }
+function modalNotif(){
+  const baca=sudahBaca(); S.notif=daftarNotif();
+  modal(mHead('Notifikasi')+`<div class="space-y-2">${S.notif.map((x,i)=>{ const baru=!x.kunci||!baca.has(x.kunci); return `<button onclick="bukaNotif(${i})" class="w-full text-left flex items-center gap-3 p-3 rounded-xl border ${baru?'border-emerald-300 bg-emerald-50':'border-slate-200'}"><i class="fa-solid ${x.ikon} text-emerald-700 w-5 text-center"></i><span class="text-sm ${baru?'font-bold text-slate-900':'text-slate-500'}">${esc(x.teks)}</span></button>`; }).join('')||empty('Belum ada notifikasi.')}</div>`);
+  try{ localStorage.setItem('baca-'+S.me.id, JSON.stringify([...baca, ...S.notif.filter(x=>x.kunci).map(x=>x.kunci)].slice(-200))); }catch{}
+  const el=$('lonceng'); if(el) el.innerHTML=isiLonceng();
+}
+function bukaNotif(i){ const x=S.notif?.[i]; if(!x) return; closeModal(); S[TAB_AKUN[x.view]]=x.tab; go(x.view); }
+// Cek berkala tanpa menggambar ulang halaman, supaya isian formulir tidak hilang
+async function cekNotif(){
+  if(!S.me || document.hidden) return;
+  const sebelum=jumlahNotif(), saya=S.me.id;
+  const ambil=async(p,k)=>{ const {data,error}=await p; if(!error && data && S.me?.id===saya) S[k]=data; };
+  const o=(t,a=false)=>sb.from(t).select('*').order('created_at',{ascending:a});
+  await Promise.all([ambil(o('surat'),'surat'), ambil(o('iuran'),'iuran'), ambil(o('laporan'),'laporan'), ambil(o('pengumuman'),'pengumuman'), ambil(o('profiles',true),'profiles'), ...(S.me.role==='bendahara'?[ambil(sb.rpc('rekap_iuran'),'klaim')]:[])]);
+  if(S.me?.id!==saya) return;
+  const el=$('lonceng'); if(el) el.innerHTML=isiLonceng();
+  if(jumlahNotif()>sebelum) toast('Ada notifikasi baru. Tekan lonceng di atas.','info');
+}
+if(typeof setInterval==='function') setInterval(cekNotif,60000);
+window.addEventListener('focus',cekNotif);
+
 function header(){
   const m=S.me, aktif=p=>S.view==='publik'&&S.page===p;
   const gaya=on=>`px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap ${on?'text-amber-300 bg-white/10':'text-emerald-50 hover:bg-white/10'}`;
@@ -621,7 +681,7 @@ function header(){
   const menu=(p,judul,sub,tetap=[])=>{ if(!sub.length && !tetap.length) return `<button onclick="buka('${p}')" class="${gaya(aktif(p))}">${judul}</button>`;
     const on=aktif(p)||tetap.some(([k])=>aktif(k))||sub.some(h=>aktif('h/'+Number(h.id)));
     return `<details name="menu" class="sm:relative"><summary class="${gaya(on)} list-none cursor-pointer">${judul} <i class="fa-solid fa-chevron-down text-[10px] ml-0.5"></i></summary><div class="absolute left-3 right-3 sm:left-0 sm:right-auto sm:top-full mt-1 z-40 sm:w-60 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5">${item(p,'Ringkasan '+judul)}${tetap.map(([k,j])=>item(k,j)).join('')}${sub.map(h=>item('h/'+Number(h.id),esc(h.judul))).join('')}</div></details>`; };
-  const akun=m?`<button onclick="goPortal()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2.5 rounded-lg"><i class="fa-solid fa-gauge mr-1"></i>Dashboard (${esc(m.nama.split(' ')[0]||'Akun')})</button><button onclick="modalSandi()" class="border border-white/30 text-white hover:bg-white/10 font-bold text-xs px-3 py-2.5 rounded-lg"><i class="fa-solid fa-key mr-1"></i>Ganti Sandi</button><button onclick="logout()" class="border border-white/30 text-white hover:bg-white/10 font-bold text-xs px-3 py-2.5 rounded-lg"><i class="fa-solid fa-right-from-bracket mr-1"></i>Keluar</button>`
+  const akun=m?`<button id="lonceng" onclick="modalNotif()" aria-label="Notifikasi" title="Notifikasi" class="relative border border-white/30 text-white hover:bg-white/10 text-sm px-3 py-2 rounded-lg">${isiLonceng()}</button><button onclick="goPortal()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2.5 rounded-lg"><i class="fa-solid fa-gauge mr-1"></i>Dashboard (${esc(m.nama.split(' ')[0]||'Akun')})</button><button onclick="modalSandi()" class="border border-white/30 text-white hover:bg-white/10 font-bold text-xs px-3 py-2.5 rounded-lg"><i class="fa-solid fa-key mr-1"></i>Ganti Sandi</button><button onclick="logout()" class="border border-white/30 text-white hover:bg-white/10 font-bold text-xs px-3 py-2.5 rounded-lg"><i class="fa-solid fa-right-from-bracket mr-1"></i>Keluar</button>`
     :`<button onclick="goPortal('login')" class="border border-white/30 text-white hover:bg-white/10 font-bold text-xs px-3.5 py-2.5 rounded-lg"><i class="fa-solid fa-right-to-bracket mr-1"></i>Masuk Portal</button><button onclick="goPortal('register')" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2.5 rounded-lg"><i class="fa-solid fa-user-plus mr-1"></i>Buat Akun</button>`;
   return `<div class="bg-emerald-950 text-emerald-100 text-[11px]"><div class="max-w-6xl mx-auto px-4 py-1.5 flex flex-wrap items-center justify-between gap-2"><span><i class="fa-regular fa-calendar mr-1"></i>${new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span>${S.settings.beranda?.wa_resmi?`<span><i class="fa-solid fa-phone-volume mr-1 text-amber-300"></i>Kontak: ${cfg('wa_resmi')}</span>`:''}</div></div>
   <header class="bg-emerald-950 text-white shadow-lg"><div class="max-w-6xl mx-auto px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
