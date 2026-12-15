@@ -24,7 +24,7 @@ begin
   end if;
   update public.iuran set status = 'Lunas' where id = p_id;
   insert into public.kas (keterangan, jenis, nominal, created_by)
-  values ('Iuran ' || i.bulan || ' - ' || p.nama || ' (' || p.rt || ')', 'masuk', i.nominal, auth.uid());
+  values ('Iuran ' || i.bulan || ' - ' || coalesce(nullif(p.nama, ''), '-') || coalesce(' (' || p.rt || ')', ''), 'masuk', i.nominal, auth.uid());
 end $$;
 
 -- Daftar iuran dengan nama dan RT saja
