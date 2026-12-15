@@ -30,7 +30,7 @@ body{font-family:'Inter',sans-serif}
 <div id="app" class="flex-1 flex flex-col"></div>
 <div id="modal-root"></div>
 <div id="cetak"></div>
-<div id="toast" class="hidden fixed bottom-5 right-5 z-[60] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white max-w-sm"></div>
+<div id="toast" class="hidden fixed bottom-24 right-5 z-[60] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white max-w-sm"></div>
 
 <script>
 /* ===== KONFIGURASI SUPABASE (kunci publishable memang aman di klien; keamanan data dijaga RLS) ===== */
@@ -55,7 +55,7 @@ const lbl = 'block text-xs font-bold text-slate-700 mb-1';
 let tt;
 function toast(msg, type='ok'){
   const t=$('toast'); t.textContent=msg;
-  t.className='fixed bottom-5 right-5 z-[60] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white max-w-sm fade-in '+({ok:'bg-emerald-600',warn:'bg-amber-600',err:'bg-rose-600'}[type]||'bg-slate-800');
+  t.className='fixed bottom-24 right-5 z-[60] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white max-w-sm fade-in '+({ok:'bg-emerald-600',warn:'bg-amber-600',err:'bg-rose-600'}[type]||'bg-slate-800');
   clearTimeout(tt); tt=setTimeout(()=>t.classList.add('hidden'),4200);
 }
 async function q(p){ const {data,error}=await p; if(error){console.error(error);toast(pesan(error),'err');return null} return data; }
@@ -151,12 +151,12 @@ function authTab(t){ S.authTab=t; render(); }
 /* ===== AKSI WARGA ===== */
 async function mut(p,okMsg){ const {error}=await p; if(error){console.error(error);toast(pesan(error),'err');return false} if(okMsg)toast(okMsg); await refresh(); return true; }
 async function ajukanSurat(e){ const f=fd(e);
-  await mut(sb.from('surat').insert({pemohon_id:S.me.id,nama_pemohon:f.pemohon,jenis:f.jenis,keperluan:f.keperluan.trim(),data_pemohon:Object.fromEntries(DATA_PEMOHON.map(k=>[k,(f[k]||'').trim()]))}),`Pengajuan ${f.jenis} terkirim ke Admin ${S.me.rt}!`); }
+  await mut(sb.from('surat').insert({pemohon_id:S.me.id,nama_pemohon:f.pemohon,jenis:f.jenis,keperluan:f.keperluan.trim(),data_pemohon:Object.fromEntries(DATA_PEMOHON.map(k=>[k,(f[k]||'').trim()]))}),`Pengajuan ${f.jenis} terkirim ke Admin ${S.me.rt}!`) && popupKabari('Pengajuan terkirim','mengajukan '+f.jenis); }
 async function tambahAnggota(e){ const f=fd(e); if(!/^\d{16}$/.test(f.nik.trim())) return toast('NIK harus 16 digit.','warn');
   if(await mut(sb.from('anggota_keluarga').insert({profile_id:S.me.id,nama:f.nama.trim(),nik:f.nik.trim(),hubungan:f.hubungan,status:f.status}),'Anggota keluarga ditambahkan.')) closeModal(); }
 const hapusAnggota = id => confirm('Hapus anggota ini dari KK Digital?') && mut(sb.from('anggota_keluarga').delete().eq('id',id),'Anggota dihapus.');
 async function klaimIuran(){ if(await mut(sb.from('iuran').insert({profile_id:S.me.id}),'Klaim pembayaran terkirim. Menunggu konfirmasi pengurus.')) closeModal(); }
-async function kirimLaporan(e){ const f=fd(e); await mut(sb.from('laporan').insert({profile_id:S.me.id,kategori:f.kategori,detail:f.detail.trim()}),'Laporan terkirim ke pengurus.'); e.target?.reset?.(); }
+async function kirimLaporan(e){ const f=fd(e), form=e.target; if(!await mut(sb.from('laporan').insert({profile_id:S.me.id,kategori:f.kategori,detail:f.detail.trim()}),'Laporan terkirim ke pengurus.')) return; form?.reset?.(); popupKabari('Laporan terkirim','mengirim laporan ('+f.kategori+')'); }
 async function tambahUmkm(e){ const f=fd(e); if(await mut(sb.from('umkm').insert({owner_id:S.me.id,nama_usaha:f.nama.trim(),deskripsi:f.deskripsi.trim()}),'Usaha ditambahkan ke katalog.')) closeModal(); }
 const hapusUmkm = id => confirm('Hapus usaha ini dari katalog?') && mut(sb.from('umkm').delete().eq('id',id),'Usaha dihapus.');
 
@@ -677,6 +677,29 @@ async function cekNotif(){
 if(typeof setInterval==='function') setInterval(cekNotif,60000);
 window.addEventListener('focus',cekNotif);
 
+/* ===== POP-UP WHATSAPP ===== */
+// Nomor pengurus hanya terbaca warga yang sudah aktif; pengunjung umum hanya melihat nomor resmi
+function daftarWa(rt){
+  const list=S.pengurus.filter(p=>p.nama?.trim() && waTaut(S.kontak?.[p.id])).map(p=>({label:p.jabatan+' ('+p.nama+')', url:waTaut(S.kontak[p.id])}));
+  const resmi=waTaut(S.settings.beranda?.wa_resmi); if(resmi) list.push({label:'Admin Dusun', url:resmi});
+  const no=String(rt||'').replace(/\D/g,'').replace(/^0+/,'');
+  const cocok=x=>no && new RegExp('\\bRT\\s*0*'+no+'\\b','i').test(x.label);
+  return list.sort((a,b)=>cocok(b)-cocok(a));
+}
+const tombolKontakWa = (list,teks) => list.map(x=>`<a href="${esc(x.url+'?text='+encodeURIComponent(teks))}" target="_blank" rel="noopener" class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:bg-emerald-50"><i class="fa-brands fa-whatsapp text-2xl text-emerald-600"></i><span class="text-sm font-bold">${esc(x.label)}</span></a>`).join('');
+function modalWa(){
+  const m=S.me, teks='Halo, saya '+(m?.nama||'warga')+(m?.rt?' ('+m.rt+')':'')+'. Saya ingin bertanya.';
+  const list=daftarWa(m?.rt);
+  modal(mHead('Hubungi lewat WhatsApp')+`<div class="space-y-2">${tombolKontakWa(list,teks)||empty('Nomor WhatsApp belum diisi. Isi di Dashboard: Pengaturan (WA resmi) atau Struktur Pengurus.')}</div>`);
+}
+// Setelah warga mengirim sesuatu: tawarkan memberi tahu pengurus. Pesannya tanpa NIK dan tanpa isi laporan.
+function popupKabari(judul,apa){
+  const m=S.me, list=daftarWa(m?.rt); if(!list.length) return;
+  const teks='Halo, saya '+(m.nama||'warga')+(m.rt?' ('+m.rt+')':'')+' baru '+apa+' lewat portal dusun. Mohon dicek. Terima kasih.';
+  modal(mHead(judul)+`<p class="text-sm text-slate-600 mb-3">Sudah tersimpan di portal. Mau sekalian kabari pengurus lewat WhatsApp?</p><div class="space-y-2">${tombolKontakWa(list.slice(0,3),teks)}</div><button onclick="closeModal()" class="w-full mt-3 text-xs font-bold text-slate-500 py-2">Nanti saja</button>`);
+}
+const tombolWa = () => (daftarWa().length || isSuper()) ? '<button id="tombol-wa" onclick="modalWa()" aria-label="Hubungi lewat WhatsApp" title="Hubungi lewat WhatsApp" class="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-3xl shadow-xl flex items-center justify-center"><i class="fa-brands fa-whatsapp"></i></button>' : '';
+
 function header(){
   const m=S.me, aktif=p=>S.view==='publik'&&S.page===p;
   const gaya=on=>`px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap ${on?'text-amber-300 bg-white/10':'text-emerald-50 hover:bg-white/10'}`;
@@ -944,7 +967,7 @@ function render(){
   // sebelum sesi diperiksa, jangan tampilkan formulir masuk atau "khusus pengurus"
   const body=S.view!=='publik'&&S.siap===false?'<div class="text-center text-sm text-slate-500 py-16">Memuat akun...</div>':{publik:viewPublik,warga:viewWarga,rt:viewRt,rw:viewRw,dukuh:viewDukuh,bendahara:viewBendahara}[S.view]();
   if(S.view!=='publik'&&S.siap) history.replaceState(null,'',alamatPortal());
-  $('app').innerHTML = header()+`<main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">${body}</main>`+footer();
+  $('app').innerHTML = header()+`<main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">${body}</main>`+footer()+tombolWa();
   window.scrollTo({top:y});
 }
 
